@@ -1,21 +1,1099 @@
-<!-- src/DiskSpaceMonitor.App/MainWindow.xaml -->
 <Window x:Class="DiskSpaceMonitor.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Disk Space Monitor" Height="600" Width="800"
+        xmlns:local="clr-namespace:DiskSpaceMonitor.App"
+        Title="Disk Space Monitor" Height="740" Width="1120"
+        MinHeight="540" MinWidth="880"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgBrush}"
+        Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI"
+        Typography.NumeralAlignment="Tabular"
         Icon="icon.ico">
-    <DockPanel Margin="8">
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
-            <ComboBox x:Name="DriveCombo" Width="100" Margin="0,0,8,0"/>
-            <Button x:Name="ScanButton" Content="Escanear" Click="ScanButton_Click" Width="90" Margin="0,0,8,0"/>
-            <Button x:Name="CancelButton" Content="Cancelar" Click="CancelButton_Click" Width="90" IsEnabled="False" Margin="0,0,8,0"/>
-            <TextBlock x:Name="StatusLabel" Text="Listo" VerticalAlignment="Center"/>
-        </StackPanel>
-        <GroupBox DockPanel.Dock="Bottom" Header="Limpieza rápida" Margin="0,8,0,0">
-            <StackPanel x:Name="CleanupPanel" Margin="8">
-                <Button x:Name="CleanButton" Content="Limpiar seleccionados" Click="CleanButton_Click" Width="180" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ===================== Encabezado ===================== -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="Disk Space Monitor" FontSize="22" FontWeight="Bold"/>
+                <TextBlock x:Name="SubtitleLabel"
+                           Text="Elegí una unidad y escaneá para ver qué ocupa el espacio y por qué."
+                           FontSize="12" Foreground="{StaticResource SubTextBrush}" Margin="0,3,0,0"/>
             </StackPanel>
-        </GroupBox>
-        <TreeView x:Name="FolderTree"/>
-    </DockPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox x:Name="DriveCombo" Width="110" SelectionChanged="DriveCombo_SelectionChanged"
+                          ToolTip="Unidad a escanear."/>
+                <Button x:Name="ScanButton" Content="Escanear" Click="ScanButton_Click"
+                        Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
+                        ToolTip="Recorre la unidad una sola vez (F5)."/>
+                <Button x:Name="CancelButton" Content="Cancelar" Click="CancelButton_Click"
+                        IsEnabled="False" Margin="8,0,0,0" ToolTip="Detiene la operación en curso (Esc)."/>
+                <Border Width="1" Height="22" Background="{StaticResource BorderBrush}" Margin="14,0"/>
+                <Button x:Name="MiniModeButton" Content="Miniatura" Click="MiniMode_Click"
+                        ToolTip="Cambia a una mini-tarjeta flotante de monitoreo de disco y RAM."/>
+                <CheckBox x:Name="BackgroundTrayCheck" Content="Segundo plano"
+                          Checked="BackgroundTrayCheck_Changed" Unchecked="BackgroundTrayCheck_Changed"
+                          Margin="10,0,0,0" VerticalAlignment="Center"
+                          ToolTip="Al cerrar la ventana (X), oculta la app en la bandeja del sistema en vez de salir (no apaga WSL)."/>
+                <Border Width="1" Height="22" Background="{StaticResource BorderBrush}" Margin="14,0"/>
+                <Button x:Name="AdminButton" Content="Ejecutar como admin" Click="ElevateButton_Click"
+                        Margin="0,0,8,0"
+                        ToolTip="Reinicia la app como administrador para escanear carpetas del sistema, compactar discos y limpiar rutas protegidas."/>
+                <Border x:Name="AdminBadge" Background="{StaticResource AccentSoftBrush}"
+                        BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="6"
+                        Padding="8,5" Margin="0,0,8,0" VerticalAlignment="Center"
+                        ToolTip="Ejecutándose con permisos de administrador: el escaneo incluye carpetas del sistema y se pueden compactar discos virtuales.">
+                    <TextBlock Text="ADMIN" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentHoverBrush}"/>
+                </Border>
+                <Button x:Name="HelpMainButton" Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag=""
+                        ToolTip="Abrir la ayuda general."/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ===================== Progreso ===================== -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,12">
+            <ProgressBar x:Name="ScanProgressBar" Height="6" Minimum="0" Maximum="1" Value="0"
+                         Background="{StaticResource TrackBrush}" Foreground="{StaticResource AccentBrush}" BorderThickness="0"/>
+            <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center"
+                         Fill="{StaticResource SubTextBrush}" Margin="0,0,8,0"/>
+                <TextBlock x:Name="StatusLabel" Text="Listo." FontSize="12"
+                           Foreground="{StaticResource TextBrush}"/>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- ===================== Pestañas ===================== -->
+        <TabControl x:Name="MainTabs" Grid.Row="2" SelectionChanged="MainTabs_SelectionChanged">
+
+            <TabItem Header="Carpetas">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,4,8">
+                        <Button DockPanel.Dock="Right" Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag="folders"
+                                ToolTip="Cómo se lee el árbol de carpetas."/>
+                        <TextBlock x:Name="GrowthSummaryLabel" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" TextTrimming="CharacterEllipsis"
+                                   Margin="2,0,12,0"
+                                   Text="Escaneá una unidad para comparar crecimiento entre escaneos."/>
+                    </DockPanel>
+                    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="10">
+                        <Grid>
+                            <TreeView x:Name="FolderTree" Background="Transparent" BorderThickness="0"
+                                      ItemContainerStyle="{StaticResource DarkTreeViewItem}">
+                                <TreeView.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Abrir carpeta en el Explorador" Click="RevealSelectedFolder_Click"/>
+                                        <MenuItem Header="Copiar ruta completa" Click="CopySelectedFolderPath_Click"/>
+                                    </ContextMenu>
+                                </TreeView.ContextMenu>
+                            </TreeView>
+                            <TextBlock x:Name="FoldersEmptyLabel"
+                                       Text="Elegí una unidad arriba y presioná Escanear para ver las carpetas ordenadas por tamaño."
+                                       Foreground="{StaticResource SubTextBrush}" FontSize="13"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="Archivos grandes">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="Buscar" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" Margin="0,0,8,0"/>
+                        <TextBox x:Name="SearchBox" Width="240" Style="{StaticResource DarkTextBox}"
+                                 TextChanged="SearchBox_TextChanged" ToolTip="Filtra por nombre o ruta del archivo."/>
+                        <TextBlock Text="Tamaño mínimo" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" Margin="16,0,8,0"/>
+                        <ComboBox x:Name="MinSizeCombo" Width="130" SelectionChanged="FileFilter_Changed"
+                                  ToolTip="Muestra solo archivos mayores a este tamaño."/>
+                        <TextBlock Text="Mostrar" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" Margin="16,0,8,0"/>
+                        <ComboBox x:Name="LimitCombo" Width="100" SelectionChanged="FileFilter_Changed"
+                                  ToolTip="Cuántas filas listar como máximo."/>
+                        <TextBlock x:Name="FileCountLabel" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" Margin="16,0,0,0"/>
+                        <Button Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag="large"
+                                ToolTip="Cómo funciona esta pestaña." Margin="14,0,0,0"/>
+                    </StackPanel>
+                    <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <Grid>
+                        <ListView x:Name="LargeFilesList" Background="Transparent" BorderThickness="0"
+                                  MouseDoubleClick="RevealSelected_DoubleClick"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListView.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Abrir ubicación en el Explorador" Click="RevealSelected_Click"/>
+                                    <MenuItem Header="Copiar ruta completa" Click="CopySelectedPath_Click"/>
+                                </ContextMenu>
+                            </ListView.ContextMenu>
+                            <ListView.View>
+                                <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                    <GridViewColumn Header="Nombre" Width="380">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Margin="10,0">
+                                                    <Path Data="{Binding IconGeometry}" Stroke="{Binding Color}" StrokeThickness="1.7"
+                                                          Fill="Transparent" Stretch="Uniform" Width="15" Height="15"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                          VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Tooltip}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Tamaño" Width="110">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding SizeHuman}" Margin="10,0"
+                                                           TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Modificado" Width="140">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Modified, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
+                                                           Margin="10,0" Foreground="{StaticResource SubTextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Categoría" Width="230">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Margin="10,0" VerticalAlignment="Center">
+                                                    <Ellipse Width="9" Height="9" Fill="{Binding Color}"
+                                                             VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding Category}" Margin="8,0,0,0"
+                                                               VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Proporción" Width="200">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ProgressBar Style="{StaticResource RowBar}" Height="8" Margin="10,0"
+                                                             Value="{Binding Size, Mode=OneWay}"
+                                                             Maximum="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                        <TextBlock x:Name="FilesEmptyLabel"
+                                   Text="Escaneá una unidad para listar los archivos más grandes."
+                                   Foreground="{StaticResource SubTextBrush}" FontSize="13"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Por tipo">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,4,8">
+                        <Button DockPanel.Dock="Right" Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag="types"
+                                ToolTip="Cómo se lee el resumen por tipo."/>
+                        <TextBlock Text="Distribución por categoría" Foreground="{StaticResource SubTextBrush}"
+                                   VerticalAlignment="Center" FontSize="12"/>
+                    </DockPanel>
+                    <Border x:Name="TypeDistributionCard" Grid.Row="1" Background="{StaticResource SurfaceBrush}"
+                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8"
+                            Padding="12,10" Margin="0,0,0,10" Visibility="Collapsed">
+                        <StackPanel>
+                            <Border CornerRadius="5" Height="10" Background="{StaticResource TrackBrush}" ClipToBounds="True">
+                                <Grid x:Name="CategoryStackedBar"/>
+                            </Border>
+                            <WrapPanel x:Name="CategoryLegendPanel" Orientation="Horizontal" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <Grid>
+                        <ListView x:Name="ExtensionList" Background="Transparent" BorderThickness="0"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListView.View>
+                            <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                <GridViewColumn Header="" Width="44">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Path Data="{Binding IconGeometry}" Stroke="{Binding Color}" StrokeThickness="1.7"
+                                                  Fill="Transparent" Stretch="Uniform" Width="16" Height="16"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="Extensión" Width="160">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding ExtensionLabel}" Margin="10,0" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="Categoría" Width="250">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="10,0" VerticalAlignment="Center">
+                                                <Ellipse Width="9" Height="9" Fill="{Binding Color}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Category}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="Tamaño" Width="130">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding SizeHuman}" Margin="10,0" TextAlignment="Right"
+                                                       VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="Archivos" Width="110">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Count, StringFormat={}{0:N0}}" Margin="10,0"
+                                                       TextAlignment="Right" Foreground="{StaticResource SubTextBrush}"
+                                                       VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                                <GridViewColumn Header="Proporción" Width="220">
+                                    <GridViewColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ProgressBar Style="{StaticResource RowBar}" Height="8" Margin="10,0"
+                                                         Value="{Binding TotalSize, Mode=OneWay}"
+                                                         Maximum="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
+                                        </DataTemplate>
+                                    </GridViewColumn.CellTemplate>
+                                </GridViewColumn>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    <TextBlock x:Name="TypesEmptyLabel"
+                               Text="Escaneá una unidad para ver el espacio agrupado por extensión y categoría."
+                               Foreground="{StaticResource SubTextBrush}" FontSize="13"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    </Grid>
+                </Border>
+                </Grid>
+            </TabItem>
+
+            <TabItem x:Name="WslDockerTab" Header="WSL / Docker">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="RefreshDisksButton" Content="Actualizar" Click="RefreshDisks_Click"
+                                Margin="0,2,0,2"
+                                ToolTip="Vuelve a detectar los discos virtuales y el consumo de RAM."/>
+                        <Button x:Name="CompactButton" Content="Compactar seleccionado" Click="CompactButton_Click"
+                                Style="{StaticResource PrimaryButton}" Margin="10,2,0,2" IsEnabled="False"
+                                ToolTip="Elegí un disco .vhdx de WSL, Docker o Hyper-V para compactar (requiere administrador)."/>
+                        <Button x:Name="SparseButton" Content="Marcar disperso" Click="SparseButton_Click" Margin="10,2,0,2" IsEnabled="False"
+                                ToolTip="Elegí una distro WSL para marcarla como dispersa."/>
+                        <Button x:Name="ShutdownWslButton" Content="Apagar WSL" Click="ShutdownWsl_Click" Margin="10,2,0,2" IsEnabled="False"
+                                ToolTip="Detiene todas las distros WSL y libera la RAM asignada a vmmem."/>
+                        <Button x:Name="ElevateButton" Content="Reiniciar como admin" Click="ElevateButton_Click"
+                                Margin="10,2,0,2" Visibility="Collapsed"
+                                ToolTip="Reinicia la app con permisos de administrador para poder compactar."/>
+                        <Button Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag="wsl"
+                                ToolTip="Cómo funciona esta pestaña." Margin="10,4,0,2"/>
+                        <TextBlock x:Name="DiskSummaryLabel" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" Margin="14,2,0,2"/>
+                        <TextBlock x:Name="WslRamLabel" VerticalAlignment="Center"
+                                   Foreground="{StaticResource MutedTextBrush}" Margin="14,2,0,2"/>
+                    </WrapPanel>
+
+                    <!-- Monitor visual de RAM en vivo + Top procesos -->
+                    <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.45*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="1*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <DockPanel Margin="0,0,0,5">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="7" Height="7" Fill="{StaticResource AccentBrush}" Margin="0,0,4,0"/>
+                                        <TextBlock Text="Apps" FontSize="11" Foreground="{StaticResource SubTextBrush}" Margin="0,0,10,0"/>
+                                        <Ellipse Width="7" Height="7" Fill="{StaticResource WarningBrush}" Margin="0,0,4,0"/>
+                                        <TextBlock Text="WSL vmmem" FontSize="11" Foreground="{StaticResource SubTextBrush}" Margin="0,0,10,0"/>
+                                        <Ellipse Width="7" Height="7" Fill="{StaticResource TrackBrush}" Margin="0,0,4,0"/>
+                                        <TextBlock Text="Libre" FontSize="11" Foreground="{StaticResource SubTextBrush}"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="RamChartTitleLabel" Text="Memoria RAM en vivo" FontWeight="SemiBold" FontSize="12"/>
+                                </DockPanel>
+
+                                <Border CornerRadius="4" Height="8" Background="{StaticResource TrackBrush}" ClipToBounds="True" Margin="0,0,0,6">
+                                    <Grid x:Name="RamSegmentedBar">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="RamAppsCol" Width="1*"/>
+                                            <ColumnDefinition x:Name="RamWslCol" Width="0*"/>
+                                            <ColumnDefinition x:Name="RamFreeCol" Width="1*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Background="{StaticResource AccentBrush}"/>
+                                        <Border Grid.Column="1" Background="{StaticResource WarningBrush}"/>
+                                        <Border Grid.Column="2" Background="{StaticResource TrackBrush}"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Background="{StaticResource BgBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1" CornerRadius="6" Padding="4,2" Height="52">
+                                    <Canvas x:Name="RamChartCanvas" ClipToBounds="True"/>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Procesos con mayor RAM" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,5"/>
+                                <ItemsControl x:Name="TopProcessesList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,1.5">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="70"/>
+                                                    <ColumnDefinition Width="68"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontSize="11"
+                                                           TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                                <ProgressBar Grid.Column="1" Style="{StaticResource RowBar}" Height="5" Margin="6,0"
+                                                             Value="{Binding WorkingSetBytes, Mode=OneWay}"
+                                                             Maximum="{Binding MaxBytes, Mode=OneWay}"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding SizeHuman}" FontSize="11"
+                                                           TextAlignment="Right" Foreground="{StaticResource MutedTextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <ListView x:Name="VirtualDiskList" Background="Transparent" BorderThickness="0"
+                                  SelectionChanged="VirtualDiskList_SelectionChanged"
+                                  MouseDoubleClick="RevealSelected_DoubleClick"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListView.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Abrir ubicación en el Explorador" Click="RevealSelected_Click"/>
+                                    <MenuItem Header="Copiar ruta completa" Click="CopySelectedPath_Click"/>
+                                </ContextMenu>
+                            </ListView.ContextMenu>
+                            <ListView.View>
+                                <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                    <GridViewColumn Header="Nombre" Width="240">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}" Margin="10,0" FontWeight="SemiBold"
+                                                           VerticalAlignment="Center" ToolTip="{Binding Tooltip}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Tipo" Width="110">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding KindLabel}" Margin="10,0"
+                                                           Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Tamaño" Width="120">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding SizeHuman}" Margin="10,0"
+                                                           TextAlignment="Right" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Modificado" Width="150">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Modified, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
+                                                           Margin="10,0" Foreground="{StaticResource SubTextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Estado" Width="100">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding State}" Margin="10,0" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Proporción" Width="200">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ProgressBar Style="{StaticResource RowBar}" Height="8" Margin="10,0"
+                                                             Value="{Binding SizeBytes, Mode=OneWay}"
+                                                             Maximum="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </Border>
+
+                    <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,8,0,0">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <RadioButton x:Name="DockerContainersTab" Content="Contenedores" Style="{StaticResource SegmentedTab}"
+                                                 IsChecked="True" Checked="DockerSubView_Changed" Margin="0,0,6,0"/>
+                                    <RadioButton x:Name="DockerVolumesTab" Content="Volúmenes" Style="{StaticResource SegmentedTab}"
+                                                 Checked="DockerSubView_Changed" Margin="0,0,6,0"/>
+                                    <RadioButton x:Name="DockerDfTab" Content="Uso df" Style="{StaticResource SegmentedTab}"
+                                                 Checked="DockerSubView_Changed"/>
+                                </StackPanel>
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Docker" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="DockerStatusLabel" VerticalAlignment="Center"
+                                               Foreground="{StaticResource SubTextBrush}" Margin="10,2,0,2"/>
+                                    <Button x:Name="StartWslButton" Content="Iniciar WSL" Click="StartWsl_Click"
+                                            Margin="12,2,0,2" Visibility="Collapsed"
+                                            ToolTip="Inicia la distribución WSL predeterminada para poder consultar Docker y volúmenes."/>
+                                    <Button x:Name="DockerRefreshButton" Content="Actualizar" Click="DockerRefresh_Click"
+                                            Margin="12,2,0,2" ToolTip="Consulta contenedores, volúmenes y uso de disco de Docker."/>
+                                    <Button x:Name="StartContainerButton" Content="Iniciar" Click="StartContainer_Click"
+                                            Margin="8,2,0,2" IsEnabled="False"
+                                            ToolTip="Inicia el contenedor seleccionado."/>
+                                    <Button x:Name="StopContainerButton" Content="Detener" Click="StopContainer_Click"
+                                            Margin="8,2,0,2" IsEnabled="False"
+                                            ToolTip="Detiene el contenedor seleccionado para liberar RAM."/>
+                                    <Button x:Name="ShrinkSqlLogsButton" Content="Encoger logs SQL" Click="ShrinkSqlLogs_Click"
+                                            Margin="8,2,0,2" IsEnabled="False"
+                                            ToolTip="Pasa DBs de desarrollo a RECOVERY SIMPLE y encoge sus archivos .ldf en el contenedor SQL Server seleccionado."/>
+                                    <Button x:Name="RemoveVolumesButton" Content="Eliminar sin uso" Click="RemoveVolumes_Click"
+                                            Style="{StaticResource DangerButton}" Margin="8,2,0,2" Visibility="Collapsed" IsEnabled="False"
+                                            ToolTip="Elimina definitivamente los volúmenes sin contenedores asociados (LINKS=0)."/>
+                                    <Button x:Name="DockerPruneButton" Content="Liberar no usado" Click="DockerPrune_Click"
+                                            Margin="8,2,0,2" IsEnabled="False"
+                                            ToolTip="Borra contenedores detenidos, imágenes colgantes y caché de build. No toca volúmenes."/>
+                                </WrapPanel>
+                            </DockPanel>
+                            <Grid Height="140" Margin="0,8,0,0">
+                                <!-- Vista 1: Contenedores -->
+                                <Border x:Name="DockerContainersView" Background="{StaticResource BgBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1" CornerRadius="6" Padding="4">
+                                    <Grid>
+                                        <ListView x:Name="ContainerList" Background="Transparent" BorderThickness="0"
+                                                  SelectionChanged="ContainerList_SelectionChanged"
+                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListView.View>
+                                                <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                                    <GridViewColumn Header="Contenedor" Width="260">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Name}" Margin="8,0" FontWeight="SemiBold"
+                                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                                           ToolTip="{Binding Status}"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="Imagen" Width="260">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Image}" Margin="8,0"
+                                                                           Foreground="{StaticResource SubTextBrush}"
+                                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                                           ToolTip="{Binding Image}"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="Estado" Width="120">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel Orientation="Horizontal" Margin="8,0" VerticalAlignment="Center">
+                                                                    <Ellipse Width="8" Height="8" Fill="{Binding StateColor}" VerticalAlignment="Center"/>
+                                                                    <TextBlock Text="{Binding StateLabel}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="Detalle" Width="240">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Status}" Margin="8,0"
+                                                                           Foreground="{StaticResource SubTextBrush}"
+                                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                </GridView>
+                                            </ListView.View>
+                                        </ListView>
+                                        <TextBlock x:Name="ContainersEmptyLabel"
+                                                   Text="Sin contenedores visibles (iniciá WSL para consultarlos)."
+                                                   Foreground="{StaticResource SubTextBrush}" FontSize="12"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Vista 2: Volúmenes (reubicados aquí desde Bases de datos) -->
+                                <Border x:Name="DockerVolumesView" Background="{StaticResource BgBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1" CornerRadius="6" Padding="4" Visibility="Collapsed">
+                                    <Grid>
+                                        <ListView x:Name="VolumeList" Background="Transparent" BorderThickness="0"
+                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListView.View>
+                                                <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                                    <GridViewColumn Header="Nombre" Width="440">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Name}" Margin="10,0" VerticalAlignment="Center"
+                                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="Estado" Width="110">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding State}" Margin="10,0"
+                                                                           Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="Tamaño" Width="120">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding SizeHuman}" Margin="10,0" TextAlignment="Right"
+                                                                           VerticalAlignment="Center"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                    <GridViewColumn Header="Proporción" Width="200">
+                                                        <GridViewColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <ProgressBar Style="{StaticResource RowBar}" Height="8" Margin="10,0"
+                                                                             Value="{Binding SizeBytes, Mode=OneWay}"
+                                                                             Maximum="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
+                                                            </DataTemplate>
+                                                        </GridViewColumn.CellTemplate>
+                                                    </GridViewColumn>
+                                                </GridView>
+                                            </ListView.View>
+                                        </ListView>
+                                        <TextBlock x:Name="VolumesEmptyLabel"
+                                                   Text="Sin volúmenes disponibles (¿WSL detenido?)."
+                                                   Foreground="{StaticResource SubTextBrush}" FontSize="12"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Vista 3: Resumen df -->
+                                <TextBox x:Name="DockerDfText" Style="{StaticResource DarkConsoleBox}"
+                                         AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas" FontSize="12" Visibility="Collapsed"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Bases de datos">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+                        <Button x:Name="RefreshDbButton" Content="Actualizar" Click="RefreshDb_Click"
+                                ToolTip="Vuelve a armar la lista con el último escaneo."/>
+                        <CheckBox x:Name="DbOnlyDeletableCheck" Content="Solo borrables" IsChecked="True"
+                                  Checked="DbFilter_Changed" Unchecked="DbFilter_Changed"
+                                  Margin="14,4,0,4" VerticalAlignment="Center"
+                                  ToolTip="Oculta los datos en vivo marcados como 'No borrar'."/>
+                        <TextBlock Text="Antigüedad" VerticalAlignment="Center" Foreground="{StaticResource SubTextBrush}"
+                                   Margin="14,4,8,4"/>
+                        <ComboBox x:Name="DbAgeCombo" Width="150" Margin="0,4,0,4" SelectionChanged="DbFilter_Changed"
+                                  ToolTip="Muestra solo archivos más antiguos que el período elegido (ideal para backups viejos)."/>
+                        <CheckBox x:Name="DbSelectAllCheck" Content="Seleccionar todo"
+                                  Checked="DbSelectAll_Changed" Unchecked="DbSelectAll_Changed"
+                                  Margin="14,4,0,4" VerticalAlignment="Center"
+                                  ToolTip="Marca o desmarca todas las filas visibles."/>
+                        <CheckBox x:Name="DbPermanentCheck" Content="Borrado permanente"
+                                  Checked="DbPermanentCheck_Changed" Unchecked="DbPermanentCheck_Changed"
+                                  Margin="14,4,0,4" VerticalAlignment="Center"
+                                  ToolTip="Si está marcado, se borra definitivamente (no va a la Papelera) y libera el espacio al instante."/>
+                        <Button x:Name="DeleteDbButton" Content="Borrar seleccionados" Click="DeleteDb_Click"
+                                Style="{StaticResource PrimaryButton}" Margin="14,4,0,4" IsEnabled="False"
+                                ToolTip="Borra las filas marcadas con la casilla. Los datos en vivo se omiten con aviso."/>
+                        <Button x:Name="AnalyzeArchivesButton" Content="Analizar comprimidos" Click="AnalyzeArchives_Click"
+                                Margin="14,4,0,4"
+                                ToolTip="Busca comprimidos (.rar/.zip) que contengan bases de datos y los agrega a la lista. Requiere UnRAR.exe (WinRAR) o 7-Zip para .rar."/>
+                        <Button Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag="db"
+                                ToolTip="Cómo funciona esta pestaña." Margin="14,7,0,0"/>
+                        <TextBlock x:Name="DbSummaryLabel" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" Margin="16,4,0,4"/>
+                    </WrapPanel>
+
+                    <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <Grid>
+                        <ListView x:Name="DatabaseList" Background="Transparent" BorderThickness="0"
+                                  SelectionMode="Extended" MouseDoubleClick="RevealSelected_DoubleClick"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListView.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Abrir ubicación en el Explorador" Click="RevealSelected_Click"/>
+                                    <MenuItem Header="Copiar ruta completa" Click="CopySelectedPath_Click"/>
+                                </ContextMenu>
+                            </ListView.ContextMenu>
+                            <ListView.View>
+                                <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                    <GridViewColumn Header="" Width="44">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Nombre" Width="320">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}" Margin="10,0" FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                           ToolTip="{Binding Tooltip}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Tipo" Width="150">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding KindLabel}" Margin="10,0"
+                                                           Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Riesgo" Width="120">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Margin="10,0" VerticalAlignment="Center">
+                                                    <Ellipse Width="9" Height="9" Fill="{Binding RiskColor}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding RiskLabel}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Tamaño" Width="105">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding SizeHuman}" Margin="10,0" TextAlignment="Right"
+                                                           VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Modificado" Width="130">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Modified, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
+                                                           Margin="10,0" Foreground="{StaticResource SubTextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Proporción" Width="150">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ProgressBar Style="{StaticResource RowBar}" Height="8" Margin="10,0"
+                                                             Value="{Binding Size, Mode=OneWay}"
+                                                             Maximum="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                        <TextBlock x:Name="DatabasesEmptyLabel"
+                                   Text="Escaneá una unidad para detectar backups, volcados y scripts SQL."
+                                   Foreground="{StaticResource SubTextBrush}" FontSize="13"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Proyectos">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="Carpeta" VerticalAlignment="Center" Foreground="{StaticResource SubTextBrush}" Margin="0,4,8,4"/>
+                        <TextBox x:Name="ProjectRootBox" Width="260" Style="{StaticResource DarkTextBox}" Margin="0,4,0,4"
+                                 ToolTip="Carpeta raíz donde buscar node_modules, bin, obj, target o .venv."/>
+                        <Button x:Name="BrowseProjectsButton" Content="Elegir..." Click="BrowseProjects_Click" Margin="8,4,0,4"
+                                ToolTip="Selecciona otra carpeta de proyectos."/>
+                        <Button x:Name="ScanProjectsButton" Content="Analizar" Click="ScanProjects_Click"
+                                Style="{StaticResource PrimaryButton}" Margin="8,4,0,4"
+                                ToolTip="Busca carpetas regenerables de dependencias/compilación."/>
+                        <TextBlock Text="Antigüedad" VerticalAlignment="Center" Foreground="{StaticResource SubTextBrush}" Margin="14,4,8,4"/>
+                        <ComboBox x:Name="ProjectAgeCombo" Width="140" Margin="0,4,0,4" SelectionChanged="ProjectFilter_Changed"
+                                  ToolTip="Filtra artefactos según la última modificación dentro de la carpeta."/>
+                        <CheckBox x:Name="ProjectSelectAllCheck" Content="Seleccionar todo"
+                                  Checked="ProjectSelectAll_Changed" Unchecked="ProjectSelectAll_Changed"
+                                  Margin="14,4,0,4" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="ProjectPermanentCheck" Content="Borrado permanente"
+                                  Checked="ProjectPermanentCheck_Changed" Unchecked="ProjectPermanentCheck_Changed"
+                                  Margin="12,4,0,4" VerticalAlignment="Center"
+                                  ToolTip="Recomendado para node_modules grandes: borra al instante sin llenar la Papelera."/>
+                        <Button x:Name="DeleteProjectsButton" Content="Borrar seleccionados" Click="DeleteProjects_Click"
+                                Style="{StaticResource PrimaryButton}" Margin="12,4,0,4" IsEnabled="False"
+                                ToolTip="Elimina los artefactos marcados (regenerables con npm/dotnet/pip/maven)."/>
+                        <Button Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag="projects"
+                                ToolTip="Cómo funciona esta pestaña." Margin="12,7,0,0"/>
+                        <TextBlock x:Name="ProjectSummaryLabel" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SubTextBrush}" Margin="14,4,0,4"/>
+                    </WrapPanel>
+
+                    <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <Grid>
+                            <ListView x:Name="ProjectArtifactList" Background="Transparent" BorderThickness="0"
+                                      SelectionMode="Extended" MouseDoubleClick="RevealSelected_DoubleClick"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListView.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Abrir ubicación en el Explorador" Click="RevealSelected_Click"/>
+                                        <MenuItem Header="Copiar ruta completa" Click="CopySelectedPath_Click"/>
+                                    </ContextMenu>
+                                </ListView.ContextMenu>
+                                <ListView.View>
+                                    <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                        <GridViewColumn Header="" Width="44">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Proyecto" Width="210">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding ProjectName}" Margin="10,0" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                               ToolTip="{Binding Tooltip}"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Tipo" Width="170">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Kind}" Margin="10,0"
+                                                               Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Ruta" Width="260">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Path}" Margin="10,0" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"
+                                                               ToolTip="{Binding Tooltip}"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Tamaño" Width="105">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding SizeHuman}" Margin="10,0" TextAlignment="Right"
+                                                               VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Modificado" Width="130">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Modified, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
+                                                               Margin="10,0" Foreground="{StaticResource SubTextBrush}"
+                                                               VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Proporción" Width="140">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <ProgressBar Style="{StaticResource RowBar}" Height="8" Margin="10,0"
+                                                                 Value="{Binding SizeBytes, Mode=OneWay}"
+                                                                 Maximum="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
+                            <TextBlock x:Name="ProjectsEmptyLabel"
+                                       Text="Elegí tu carpeta de proyectos y presioná Analizar para encontrar node_modules, bin, obj, target o .venv."
+                                       Foreground="{StaticResource SubTextBrush}" FontSize="13"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Reglas">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="RefreshRulesButton" Content="Actualizar reglas" Click="RefreshRules_Click"
+                                ToolTip="Recarga cleanup-rules.json desde el disco."/>
+                        <Button x:Name="AnalyzeRulesButton" Content="_Analizar" Click="AnalyzeRules_Click"
+                                Style="{StaticResource PrimaryButton}" Margin="10,4,0,4"
+                                ToolTip="Calcula qué se borraría con las reglas activas. No borra nada."/>
+                        <Button x:Name="ExecuteRulesButton" Content="_Ejecutar limpieza" Click="ExecuteRules_Click" Margin="10,4,0,4"
+                                IsEnabled="False"
+                                ToolTip="Borra lo analizado, respetando la acción (Papelera o Permanente) de cada regla."/>
+                        <Button x:Name="OpenRulesButton" Content="Abrir reglas (_JSON)" Click="OpenRules_Click" Margin="10,4,0,4"
+                                ToolTip="Abre cleanup-rules.json en el editor predeterminado para editarlas."/>
+                        <Button x:Name="MergeRulesButton" Content="Agregar recomendadas" Click="MergeRules_Click" Margin="10,4,0,4"
+                                ToolTip="Agrega reglas dev recomendadas (crash dumps, npm, NuGet HTTP, .old) que aún no existan en tu JSON."/>
+                        <Button Content="?" Style="{StaticResource HelpButton}" Click="HelpButton_Click" Tag="rules"
+                                ToolTip="Cómo funcionan las reglas." Margin="14,7,0,0"/>
+                    </WrapPanel>
+
+                    <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="6" Height="176" Margin="0,0,0,8">
+                        <ListView x:Name="RuleList" Background="Transparent" BorderThickness="0"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListView.View>
+                                <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                    <GridViewColumn Header="Activa" Width="64">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                          ToolTip="Regla activa. Se guarda al instante en el JSON."/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Nombre" Width="200">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}" Margin="10,0" FontWeight="SemiBold"
+                                                           VerticalAlignment="Center" ToolTip="{Binding Rule.Description}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Ruta" Width="330">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding TargetPath}" Margin="10,0" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"
+                                                           ToolTip="{Binding TargetPath}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Patrón" Width="90">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Pattern}" Margin="10,0" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Antigüedad" Width="130">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding AgeLabel}" Margin="10,0" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Acción" Width="110">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding ActionLabel}" Margin="10,0" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Admin" Width="70">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding AdminLabel}" Margin="10,0"
+                                                           Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </Border>
+
+                    <Grid Grid.Row="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="RuleSummaryLabel" Grid.Row="0" Margin="0,0,0,8"
+                                   Foreground="{StaticResource SubTextBrush}"
+                                   Text="Presioná Analizar para ver qué se borraría."/>
+                        <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="6">
+                            <Grid>
+                            <ListView x:Name="CandidateList" Background="Transparent" BorderThickness="0"
+                                      MouseDoubleClick="RevealSelected_DoubleClick"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListView.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Abrir ubicación en el Explorador" Click="RevealSelected_Click"/>
+                                        <MenuItem Header="Copiar ruta completa" Click="CopySelectedPath_Click"/>
+                                    </ContextMenu>
+                                </ListView.ContextMenu>
+                                <ListView.View>
+                                    <GridView ColumnHeaderContainerStyle="{StaticResource DarkColumnHeader}">
+                                        <GridViewColumn Header="Regla" Width="170">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding RuleName}" Margin="10,0" VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Ruta" Width="420">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Path}" Margin="10,0" TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center" ToolTip="{Binding Tooltip}"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Tamaño" Width="110">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding SizeHuman}" Margin="10,0" TextAlignment="Right"
+                                                               VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Modificado" Width="140">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Modified, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
+                                                               Margin="10,0" Foreground="{StaticResource SubTextBrush}"
+                                                               VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="Acción" Width="110">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding ActionLabel}" Margin="10,0" VerticalAlignment="Center"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                    <GridViewColumn Header="Proporción" Width="180">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ProgressBar Style="{StaticResource RowBar}" Height="8" Margin="10,0"
+                                                             Value="{Binding SizeBytes, Mode=OneWay}"
+                                                             Maximum="{Binding Tag, Mode=OneWay, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                        <TextBlock x:Name="CandidatesEmptyLabel"
+                                   Text="Presioná Analizar para previsualizar qué elementos coinciden con las reglas activas."
+                                   Foreground="{StaticResource SubTextBrush}" FontSize="13"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <TabItem x:Name="CleanupTab" Header="Limpieza rápida">
+                <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="16">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="?" Style="{StaticResource HelpButton}"
+                                    Click="HelpButton_Click" Tag="cleanup" ToolTip="Cómo funciona la limpieza rápida."/>
+                            <Button DockPanel.Dock="Right" Content="Actualizar" Click="RefreshCleanup_Click"
+                                    Margin="0,0,10,0" ToolTip="Recalcula los tamaños actuales (Temp, Windows Update y Papelera)."/>
+                            <TextBlock Text="Limpieza rápida" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="Marcá las ubicaciones a limpiar. El borrado va a la Papelera de reciclaje (recuperable); vaciarla sí libera el espacio. Los archivos en uso se omiten sin mostrar ningún cartel."
+                                   Foreground="{StaticResource SubTextBrush}" Margin="0,4,0,4" TextWrapping="Wrap"/>
+                        <StackPanel x:Name="CleanupPanel">
+                            <Button x:Name="CleanButton" Content="Limpiar seleccionados"
+                                    Click="CleanButton_Click" Style="{StaticResource PrimaryButton}"
+                                    HorizontalAlignment="Left" Margin="0,14,0,0"
+                                    ToolTip="Borra las ubicaciones marcadas. Lo que esté en uso se saltea solo."/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </TabItem>
+
+        </TabControl>
+
+        <!-- ===================== Barra de estado ===================== -->
+        <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="14,9" Margin="0,12,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="DriveNameLabel" Text="—" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="DriveUsageLabel" Text="Sin datos de unidad"
+                               Foreground="{StaticResource SubTextBrush}" Margin="10,0,0,0"/>
+                </StackPanel>
+                <ProgressBar x:Name="DriveUsageBar" Grid.Column="1" Style="{StaticResource RowBar}"
+                             Maximum="1" Value="0" Margin="18,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="FooterStatsLabel" Grid.Column="2" Text=""
+                           Foreground="{StaticResource SubTextBrush}" VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+    </Grid>
 </Window>

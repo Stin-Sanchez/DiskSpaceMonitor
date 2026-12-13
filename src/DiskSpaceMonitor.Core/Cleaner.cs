@@ -1,11 +1,10 @@
-using Microsoft.VisualBasic.FileIO;
-
 namespace DiskSpaceMonitor.Core;
 
 public class TempCategory
 {
     public required string Name { get; init; }
     public required List<string> Paths { get; init; }
+    public bool DefaultChecked { get; init; } = true;
 }
 
 public static class Cleaner
@@ -21,16 +20,54 @@ public static class Cleaner
 
         var windir = Get("WINDIR") ?? "C:\\Windows";
         var temp = Get("TEMP");
+        var localAppData = Get("LOCALAPPDATA")
+            ?? (environment == null ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) : null);
 
         var windowsTempPaths = new List<string> { Path.Combine(windir, "Temp") };
         if (!string.IsNullOrEmpty(temp))
             windowsTempPaths.Insert(0, temp);
 
-        return new List<TempCategory>
+        var categories = new List<TempCategory>
         {
             new() { Name = "Temp de Windows/usuario", Paths = windowsTempPaths },
             new() { Name = "Caché de Windows Update", Paths = new List<string> { Path.Combine(windir, "SoftwareDistribution", "Download") } },
         };
+
+        if (!string.IsNullOrEmpty(localAppData))
+        {
+            categories.Add(new TempCategory
+            {
+                Name = "Crash dumps de aplicaciones",
+                Paths = new List<string> { Path.Combine(localAppData, "CrashDumps") },
+            });
+
+            categories.Add(new TempCategory
+            {
+                Name = "Cachés dev (npm / NuGet HTTP)",
+                Paths = new List<string>
+                {
+                    Path.Combine(localAppData, "npm-cache"),
+                    Path.Combine(localAppData, "NuGet", "v3-cache"),
+                    Path.Combine(localAppData, "NuGet", "plugins-cache"),
+                    Path.Combine(localAppData, "Temp", "NuGetScratch"),
+                },
+            });
+
+            categories.Add(new TempCategory
+            {
+                Name = "Cachés de navegadores (Chrome / Brave)",
+                DefaultChecked = false,
+                Paths = new List<string>
+                {
+                    Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Cache"),
+                    Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "User Data", "Default", "Code Cache"),
+                    Path.Combine(localAppData, "Google", "Chrome", "User Data", "Default", "Cache"),
+                    Path.Combine(localAppData, "Google", "Chrome", "User Data", "Default", "Code Cache"),
+                },
+            });
+        }
+
+        return categories;
     }
 
     public static long CategorySize(TempCategory category)
@@ -53,20 +90,28 @@ public static class Cleaner
             if (!Directory.Exists(path))
                 continue;
 
-            foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+            try
             {
-                try
+                foreach (var entry in Directory.EnumerateFileSystemEntries(path))
                 {
-                    if (Directory.Exists(entry))
-                        FileSystem.DeleteDirectory(entry, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin, UICancelOption.DoNothing);
-                    else
-                        FileSystem.DeleteFile(entry, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin, UICancelOption.DoNothing);
-                    deleted++;
+                    try
+                    {
+                        // Silencioso: los archivos en uso se cuentan como fallidos y se omiten,
+                        // sin abrir el modal "File In Use" de Microsoft.VisualBasic.FileIO.
+                        if (SilentRecycle.Delete(entry))
+                            deleted++;
+                        else
+                            failed++;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        failed++;
+                    }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    failed++;
-                }
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                failed++;
             }
         }
         return (deleted, failed);

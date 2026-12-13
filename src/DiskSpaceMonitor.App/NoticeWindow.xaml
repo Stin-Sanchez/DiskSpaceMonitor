@@ -1,0 +1,25 @@
+<Window x:Class="DiskSpaceMonitor.App.NoticeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Permisos de administrador" Width="580" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI">
+    <StackPanel Margin="22">
+        <TextBlock Text="Esta app se ejecuta como administrador"
+                   FontSize="17" FontWeight="Bold" TextWrapping="Wrap"/>
+        <TextBlock Margin="0,10,0,0" LineHeight="20" TextWrapping="Wrap"
+                   Foreground="{StaticResource SubTextBrush}">
+            Es un permiso que Windows pide al abrir la app (el cartel de "¿Permitir cambios?"). Sirve para:
+            <LineBreak/>
+            <LineBreak/>• Escanear carpetas del sistema que sin admin se saltean: si no, el mapa de tamaños queda incompleto.
+            <LineBreak/>• Compactar los discos virtuales de WSL/Docker y limpiar rutas protegidas.
+            <LineBreak/>
+            <LineBreak/>Todo borrado sigue pidiendo confirmación y podés elegir entre Papelera o borrado permanente.
+            Si cancelás el aviso de Windows, la app no se abre.
+        </TextBlock>
+        <CheckBox x:Name="DontShowCheck" Content="No volver a mostrar este aviso" Margin="0,16,0,0"/>
+        <Button Content="Entendido" Click="Ok_Click" Style="{StaticResource PrimaryButton}"
+                HorizontalAlignment="Right" Margin="0,20,0,0" MinWidth="130"/>
+    </StackPanel>
+</Window>

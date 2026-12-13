@@ -26,6 +26,30 @@ public class GetTempCategoriesTests
         var updateCache = categories.Single(c => c.Name == "Caché de Windows Update");
         Assert.Contains("C:\\Windows\\SoftwareDistribution\\Download", updateCache.Paths);
     }
+
+    [Fact]
+    public void IncludesDevAndBrowserCategoriesWhenLocalAppDataPresent()
+    {
+        var env = new Dictionary<string, string?>
+        {
+            ["TEMP"] = @"C:\Users\test\AppData\Local\Temp",
+            ["WINDIR"] = @"C:\Windows",
+            ["LOCALAPPDATA"] = @"C:\Users\test\AppData\Local",
+        };
+
+        var categories = Cleaner.GetTempCategories(env);
+
+        var crash = categories.Single(c => c.Name == "Crash dumps de aplicaciones");
+        Assert.True(crash.DefaultChecked);
+        Assert.Contains(@"C:\Users\test\AppData\Local\CrashDumps", crash.Paths);
+
+        var dev = categories.Single(c => c.Name == "Cachés dev (npm / NuGet HTTP)");
+        Assert.True(dev.DefaultChecked);
+        Assert.Contains(@"C:\Users\test\AppData\Local\npm-cache", dev.Paths);
+
+        var browsers = categories.Single(c => c.Name == "Cachés de navegadores (Chrome / Brave)");
+        Assert.False(browsers.DefaultChecked);
+    }
 }
 
 public class CategorySizeTests
